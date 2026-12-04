@@ -37,10 +37,9 @@ module.exports = {
   devices: {
     simulator: {
       type: 'ios.simulator',
-      device: {
-        type: 'iPhone 15',
-        os: 'iOS 17.4',
-      },
+      device: process.env.ORT_IOS_SIMULATOR_UDID
+        ? { id: process.env.ORT_IOS_SIMULATOR_UDID }
+        : { type: 'iPhone 15', os: 'iOS 17.4' },
     },
     simulator_ios_18_6: {
       type: 'ios.simulator',

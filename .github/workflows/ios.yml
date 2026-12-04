@@ -17,20 +17,13 @@ concurrency:
 
 jobs:
   iOS_CI_on_Mac:
-    runs-on: macos-15
+    runs-on: xcode-27
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: false
       - uses: ./.github/actions/setup-build-tools
-      - name: Use Xcode ${{ env.XCODE_VERSION }}
-        shell: bash
-        run: |
-          set -e -x
-          XCODE_DEVELOPER_DIR="/Applications/Xcode_${{ env.XCODE_VERSION }}.app/Contents/Developer"
-          sudo xcode-select --switch "${XCODE_DEVELOPER_DIR}"
-
       - name: (CPU, CoreML, XNNPACK EPs) Build onnxruntime for iOS and run tests using simulator
         shell: bash
         run: |
@@ -47,12 +40,8 @@ jobs:
             --use_xcode \
             --config RelWithDebInfo \
             --build_apple_framework \
+            --update --build --test \
             --parallel \
             --use_binskim_compliant_compile_flags
-        env:
-          ORT_GET_SIMULATOR_DEVICE_INFO_REQUESTED_RUNTIME_VERSION: ${{ env.IOS_SIMULATOR_RUNTIME_VERSION }}
 
     timeout-minutes: 150
-    env:
-      XCODE_VERSION: 26.3
-      IOS_SIMULATOR_RUNTIME_VERSION: 26.2

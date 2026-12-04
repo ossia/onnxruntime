@@ -4,23 +4,22 @@ description: "Common setup steps for macOS CI pipelines"
 inputs:
   platform_machine:
     required: true
-    type: string
+    description: Expected host architecture.
   python_version:
     required: false
-    type: string
+    description: Python version for the build.
     default: "3.14"
   node_version:
     required: false
-    type: string
+    description: Node.js version for the build.
     default: "24.x"
   java_version:
     required: false
-    type: string
+    description: Java version for the build.
     default: "17"
   xcode_version:
     required: false
-    type: string
-    default: "16"
+    description: Optional Xcode override. By default use the runner's selected Xcode.
 
 runs:
   using: "composite"
@@ -53,6 +52,7 @@ runs:
         java-version: ${{ inputs.java_version }}
 
     - name: Use Xcode ${{ inputs.xcode_version }}
+      if: inputs.xcode_version != ''
       shell: bash
       run: |
         XCODE_DEVELOPER_DIR="/Applications/Xcode_${{ inputs.xcode_version }}.app/Contents/Developer"
