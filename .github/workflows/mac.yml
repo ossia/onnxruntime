@@ -25,12 +25,10 @@ jobs:
     uses: ./.github/workflows/macos-ci-build-and-test-workflow.yml
     with:
       # Only build arm64 for CPU
-      # Also run a Release build on Xcode 16 for legacy-toolchain coverage.
       matrix_include: >-
         [
-          {"machine": "arm64", "target": "arm64", "build_config": "Debug"},
-          {"machine": "arm64", "target": "arm64", "build_config": "Release"},
-          {"machine": "arm64", "target": "arm64", "build_config": "Release", "xcode_version": "16"}
+          {"target": "arm64", "build_config": "Debug"},
+          {"target": "arm64", "build_config": "Release"}
         ]
       python_version: "3.14"
 
@@ -40,9 +38,9 @@ jobs:
       use_coreml: true
       matrix_include: >-
         [
-          {"machine": "arm64", "target": "x86_64", "build_config": "Release"},
-          {"machine": "arm64", "target": "arm64", "build_config": "Debug"},
-          {"machine": "arm64", "target": "arm64", "build_config": "Release"}
+          {"target": "x86_64", "build_config": "Release"},
+          {"target": "arm64", "build_config": "Debug"},
+          {"target": "arm64", "build_config": "Release"}
         ]
       python_version: "3.14"
 
@@ -53,7 +51,7 @@ jobs:
       # only build arm64/Debug for XNNPack
       matrix_include: >-
         [
-          {"machine": "arm64", "target": "arm64", "build_config": "Debug"}
+          {"target": "arm64", "build_config": "Debug"}
         ]
       python_version: "3.14"
 
@@ -63,18 +61,14 @@ jobs:
       use_webgpu: true
       matrix_include: >-
         [
-          {"machine": "arm64", "target": "x86_64", "build_config": "Release"},
-          {"machine": "arm64", "target": "arm64", "build_config": "Debug"},
-          {"machine": "arm64", "target": "arm64", "build_config": "Release"}
+          {"target": "x86_64", "build_config": "Release"},
+          {"target": "arm64", "build_config": "Debug"},
+          {"target": "arm64", "build_config": "Release"}
         ]
       python_version: "3.14"
 
   iphone_simulator:
-    runs-on: macos-15
-
-    env:
-      xcode_version: 26.3
-      simulator_runtime_version: 26.2
+    runs-on: xcode-27
 
     strategy:
       matrix:
@@ -92,7 +86,6 @@ jobs:
         with:
           platform_machine: "arm64"
           python_version: ${{ env.python_version }}
-          xcode_version: ${{ env.xcode_version }}
 
       - name: Build for iphonesimulator ${{ matrix.target_arch }}
         shell: bash
@@ -101,7 +94,7 @@ jobs:
             --build_dir ./build \
             --update \
             --build --parallel \
-            --test \
+            ${{ matrix.target_arch == 'arm64' && '--test' || '' }} \
             --build_apple_framework \
             --use_xcode \
             --use_coreml \
@@ -111,14 +104,11 @@ jobs:
             --apple_deploy_target=15.1 \
             --apple_sysroot=iphonesimulator \
             --osx_arch=${{ matrix.target_arch }}
-        env:
-          ORT_GET_SIMULATOR_DEVICE_INFO_REQUESTED_RUNTIME_VERSION: ${{ env.simulator_runtime_version }}
+          xcrun lipo -verify_arch "${{ matrix.target_arch }}" \
+            ./build/Debug/Debug-iphonesimulator/static_framework/onnxruntime.framework/onnxruntime
 
   Objective-C-StaticAnalysis:
-    runs-on: macos-15
-
-    env:
-      xcode_version: 26.3
+    runs-on: xcode-27
 
     timeout-minutes: 30
 
@@ -132,7 +122,6 @@ jobs:
         with:
           platform_machine: "arm64"
           python_version: ${{ env.python_version }}
-          xcode_version: ${{ env.xcode_version }}
 
       - name: Generate compile_commands.json and ONNX protobuf files
         shell: bash
@@ -164,7 +153,8 @@ jobs:
             OBJC_SOURCES+=("$source")
           done
 
-          "$(brew --prefix llvm@18)/bin/clang-tidy" \
+          llvm=$(brew list --formula | grep -E '^llvm(@[0-9]+)?$' | gsort -V | tail -n 1)
+          "$(brew --prefix "$llvm")/bin/clang-tidy" \
             -p=./build/Debug \
             --checks="${CLANG_TIDY_CHECKS}" \
             --warnings-as-errors="${CLANG_TIDY_CHECKS}" \

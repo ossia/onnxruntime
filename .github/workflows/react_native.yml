@@ -167,20 +167,16 @@ jobs:
 
   react_native_ci_ios_build:
     name: React Native CI iOS Build
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 120
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Use Xcode 16.4
-        run: sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
-
       - name: Use Python 3.12
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
         with:
           python-version: "3.12"
-          architecture: "x64"
 
       - name: Install Python requirements
         run: pip install -r tools/ci_build/github/apple/ios_packaging/requirements.txt
@@ -203,7 +199,7 @@ jobs:
   react_native_ci_ios_e2e_tests:
     name: React Native CI iOS E2E Tests
     needs: react_native_ci_ios_build
-    runs-on: macos-15
+    runs-on: xcode-27
     timeout-minutes: 90
     steps:
       - name: Checkout repository
@@ -214,9 +210,6 @@ jobs:
         with:
           name: ios_pod
           path: ${{ runner.temp }}/ios_pod
-
-      - name: Use Xcode 16.4
-        run: sudo xcode-select --switch /Applications/Xcode_16.4.app/Contents/Developer
 
       - name: Use Node.js 24.x
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
@@ -250,19 +243,15 @@ jobs:
         working-directory: ${{ github.workspace }}/js/react_native/e2e/ios
 
       - name: Build Detox iOS e2e Tests
-        run: npm run detox -- build --configuration ios.sim_18_6.release
+        run: npm run detox -- build --configuration ios.sim.release
         working-directory: ${{ github.workspace }}/js/react_native/e2e
 
       - name: Prepare Detox iOS Simulator
         timeout-minutes: 10
         run: |
           set -euo pipefail
-          simulator_type=$(node -p "require('./.detoxrc.js').devices.simulator_ios_18_6.device.type")
-          simulator_os=$(node -p "require('./.detoxrc.js').devices.simulator_ios_18_6.device.os")
-          device=$(applesimutils --list --byType "$simulator_type" --byOS "$simulator_os" |
-            jq -e 'if length == 1 then .[0] else error("Expected exactly one simulator matching the Detox configuration") end')
-          device_id=$(jq -er '.udid' <<< "$device")
-          device_state=$(jq -er '.state' <<< "$device")
+          device_id=$(python3 "$GITHUB_WORKSPACE/tools/ci_build/github/apple/get_simulator_device_info.py" | jq -er '.device_udid')
+          device_state=$(applesimutils --list --byId "$device_id" | jq -er '.[0].state')
           case "$device_state" in
             Booted) xcrun simctl shutdown "$device_id" ;;
             Shutdown) ;;
@@ -272,13 +261,14 @@ jobs:
           xcrun simctl boot "$device_id"
           xcrun simctl bootstatus "$device_id" -b
           xcrun simctl listapps "$device_id" > /dev/null
+          echo "ORT_IOS_SIMULATOR_UDID=$device_id" >> "$GITHUB_ENV"
         working-directory: ${{ github.workspace }}/js/react_native/e2e
 
       - name: Run Detox iOS e2e Tests
         run: |
           JEST_JUNIT_OUTPUT_FILE=${{ github.workspace }}/js/react_native/e2e/ios-test-results.xml \
             npm run detox -- test --record-logs all \
-                         --configuration ios.sim_18_6.release \
+                         --configuration ios.sim.release \
                          --loglevel verbose \
                          --take-screenshots failing \
                          --cleanup

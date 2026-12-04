@@ -1,5 +1,4 @@
 name: "macOS CI Reusable Workflow for build and test"
-description: "This is a reusable workflow for macOS CI pipelines to build and test"
 
 on:
   workflow_call:
@@ -28,7 +27,7 @@ on:
         # Include arm64 + Debug combination by default
         default: >-
           [
-            {"machine": "arm64", "target": "arm64", "build_config": "Debug"}
+            {"target": "arm64", "build_config": "Debug"}
           ]
 
 jobs:
@@ -36,9 +35,6 @@ jobs:
     strategy:
       matrix:
         # To avoid creating too many jobs, we explicitly specify the combinations to run.
-        #
-        # # Specify the machine architecture to run the build on.
-        # machine: ["x86_64", "arm64"]
         #
         # # Specify the target architecture for the build.
         # target: ["x86_64", "arm64"]
@@ -48,11 +44,11 @@ jobs:
         #
         include: ${{ fromJSON(inputs.matrix_include) }}
 
-    # "macos-15" is an arm64 image.
-    # see also: https://github.com/actions/runner-images/blob/main/README.md
-    runs-on: ${{ matrix.machine == 'x86_64' && 'macos-15-intel' || 'macos-15' }}
+    runs-on: xcode-27
     timeout-minutes: 150
     env:
+      # Match the macOS packaging pipeline rather than the ARM runner's OS version.
+      MACOSX_DEPLOYMENT_TARGET: "14.0"
       build_flags: >
         --build_dir ./build
         --skip_submodule_sync
@@ -71,21 +67,24 @@ jobs:
         --use_vcpkg --use_vcpkg_ms_internal_asset_cache
         --config ${{ matrix.build_config }}
         --osx_arch ${{ matrix.target }}
-
-      # A matrix entry may override the Xcode version via "xcode_version"; otherwise fall back to the default.
-      # The Xcode version needs to be present on the image specified in the "runs-on" configuration.
-      xcode_version: ${{ matrix.xcode_version || '26.3' }}
+        ${{ matrix.target == 'x86_64' && '--cmake_extra_defines VCPKG_TARGET_TRIPLET=x64-osx VCPKG_HOST_TRIPLET=arm64-osx' || '' }}
 
     steps:
       - name: Checkout code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
+      - uses: ./.github/actions/setup-build-tools
+
+      - name: macOS CI pipeline prepare steps
+        uses: ./.github/actions/macos-ci-setup
+        with:
+          platform_machine: arm64
+          python_version: ${{ inputs.python_version }}
+          xcode_version: ${{ matrix.xcode_version }}
+
       - name: Get cache environment identity
         id: cache-environment
         shell: bash
-        env:
-          # Inspect the Xcode that macos-ci-setup will select, not the image default.
-          DEVELOPER_DIR: /Applications/Xcode_${{ env.xcode_version }}.app/Contents/Developer
         run: |
           set -euo pipefail
           : "${ImageOS:?Runner image OS is required for the cache keys}"
@@ -108,11 +107,9 @@ jobs:
           key: >-
             ${{
               format(
-                'macos-{0}-{1}-{2}-xcode-{3}-coreml-{4}-xnnpack-{5}-webgpu-{6}-environment-{7}',
-                matrix.machine,
+                'macos-{0}-{1}-coreml-{2}-xnnpack-{3}-webgpu-{4}-environment-{5}',
                 matrix.target,
                 matrix.build_config,
-                env.xcode_version,
                 inputs.use_coreml,
                 inputs.use_xnnpack,
                 inputs.use_webgpu,
@@ -120,21 +117,12 @@ jobs:
               )
             }}
 
-      - uses: ./.github/actions/setup-build-tools
-
-      - name: macOS CI pipeline prepare steps
-        uses: ./.github/actions/macos-ci-setup
-        with:
-          platform_machine: ${{ matrix.machine }}
-          python_version: ${{ inputs.python_version }}
-          xcode_version: ${{ env.xcode_version }}
-
       - name: Setup compiler cache
         id: sccache
         uses: ./.github/actions/setup-sccache
         with:
           key: >-
-            macos-${{ matrix.machine }}-${{ matrix.target }}-${{ matrix.build_config }}-python-${{ inputs.python_version
+            macos-${{ runner.arch }}-${{ matrix.target }}-${{ matrix.build_config }}-python-${{ inputs.python_version
             }}-coreml-${{ inputs.use_coreml }}-xnnpack-${{ inputs.use_xnnpack }}-webgpu-${{ inputs.use_webgpu
             }}-environment-${{ steps.cache-environment.outputs.identity }}
 
@@ -164,6 +152,8 @@ jobs:
         id: build
         shell: bash
         working-directory: ${{ github.workspace }}
+        env:
+          _PYTHON_HOST_PLATFORM: macosx-${{ env.MACOSX_DEPLOYMENT_TARGET }}-${{ matrix.target }}
         run: |
           python ./tools/ci_build/build.py --build ${{ env.build_flags }}
 
@@ -182,17 +172,20 @@ jobs:
           rm -rf ${{ github.workspace }}/build/installed
           cd ${{ github.workspace }}/build/${{ matrix.build_config }}
           make install DESTDIR=${{ github.workspace }}/build/installed
+          xcrun lipo -verify_arch "${{ matrix.target }}" libonnxruntime.dylib
+          wheels=(dist/*-macosx_*_${{ matrix.target }}.whl)
+          test -f "${wheels[0]}"
 
       - name: Running Tests (build.py --test)
         # Skip tests when cross-compiling
-        if: ${{ matrix.machine == matrix.target }}
+        if: ${{ matrix.target == 'arm64' }}
         shell: bash
         working-directory: ${{ github.workspace }}
         run: |
           python ./tools/ci_build/build.py --test ${{ env.build_flags }}
 
       - name: WebGPU GEMV correctness (Metal)
-        if: ${{ inputs.use_webgpu && matrix.machine == matrix.target }}
+        if: ${{ inputs.use_webgpu && matrix.target == 'arm64' }}
         shell: bash
         working-directory: ${{ github.workspace }}/build/${{ matrix.build_config }}
         env:
