@@ -411,6 +411,11 @@ void ProfileComputePlan(NSURL* compileUrl, MLModelConfiguration* config) {
 #define HAS_COREMLOPTIMIZATIONHINT 0
 #endif
 
+// specializationStrategy / MLSpecializationStrategy are macOS 15 / iOS 18 APIs. The only
+// caller is guarded by HAS_COREML8_OR_LATER (@available(macOS 15, iOS 18, *)); annotating
+// the function lets -Wunguarded-availability-new see that when building for an older
+// deployment target (e.g. macOS 12) with -Werror.
+API_AVAILABLE(macos(15.0), ios(18.0), tvos(18.0), watchos(11.0))
 void ConfigureOptimizationHints(MLModelConfiguration* config, const CoreMLOptions& coreml_options) {
 #if HAS_COREMLOPTIMIZATIONHINT
   MLOptimizationHints* optimizationHints = [[MLOptimizationHints alloc] init];
@@ -578,7 +583,13 @@ Status Execution::LoadModel() {
       } else if (coreml_compute_unit & COREML_FLAG_USE_CPU_AND_GPU) {
         config.computeUnits = MLComputeUnitsCPUAndGPU;
       } else if (coreml_compute_unit & COREML_FLAG_ONLY_ENABLE_DEVICE_WITH_ANE) {
-        config.computeUnits = MLComputeUnitsCPUAndNeuralEngine;  // Apple Neural Engine
+        if (@available(macOS 13.0, iOS 16.0, tvOS 16.0, watchOS 9.0, *)) {
+          config.computeUnits = MLComputeUnitsCPUAndNeuralEngine;  // Apple Neural Engine
+        } else {
+          LOGS(logger_, WARNING) << "iOS 16+/macOS 13+ is required for MLComputeUnitsCPUAndNeuralEngine, "
+                                    "falling back to MLComputeUnitsAll";
+          config.computeUnits = MLComputeUnitsAll;
+        }
       } else {
         config.computeUnits = MLComputeUnitsAll;
       }
